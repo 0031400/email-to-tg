@@ -2,6 +2,17 @@ import PostalMime from 'postal-mime';
 interface Env {
 	ChatId: string;
 	BotToken: string;
+	WebHookUrl: string;
+}
+function encodeBase64Utf8(value: string) {
+	const bytes = new TextEncoder().encode(value);
+	let binary = '';
+
+	for (const byte of bytes) {
+		binary += String.fromCharCode(byte);
+	}
+
+	return btoa(binary);
 }
 export default {
 	async fetch(request: Request, env: Env, ctx: ExecutionContext) {
@@ -27,6 +38,45 @@ export default {
 		if (emailData.text) {
 			data = data + `\ntext: ${emailData.text}`;
 		}
-		await fetch(`https://api.telegram.org/bot${botToken}/sendMessage?chat_id=${chatId}&text=${encodeURIComponent(data)}`);
+		ctx.waitUntil(
+			new Promise((resolve, reject) => {
+				fetch(`https://api.telegram.org/bot${botToken}/sendMessage?chat_id=${chatId}&text=${encodeURIComponent(data)}`)
+					.then(resolve)
+					.catch(reject);
+			}),
+		);
+		if (env.WebHookUrl) {
+			let data: {
+				from: string;
+				to: string;
+				subject?: string;
+				date?: string;
+				text?: string;
+				html?: string;
+			} = { from: message.from, to: message.to };
+			if (emailData.date) {
+				data.date = emailData.date;
+			}
+			if (emailData.text) {
+				data.text = encodeBase64Utf8(emailData.text);
+			}
+			if (emailData.html) {
+				data.html = encodeBase64Utf8(emailData.html);
+			}
+
+			ctx.waitUntil(
+				new Promise((resolve, reject) => {
+					fetch(`${env.WebHookUrl}`, {
+						method: 'POST',
+						body: JSON.stringify(data),
+						headers: {
+							'Content-Type': 'application/json',
+						},
+					})
+						.then(resolve)
+						.catch(reject);
+				}),
+			);
+		}
 	},
 } satisfies ExportedHandler<Env>;
